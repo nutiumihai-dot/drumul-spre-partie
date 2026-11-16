@@ -2314,7 +2314,7 @@ function timeChart(o) {
 
 /* data of a day, from what he notes and from the band (senzori/, detail in senzori/detaliu/) */
 const SZ = d => S.senzori?.[d] || null;
-// blocuri de 30 min cu pași imposibili pe jos (Summit Sync 0.14+: pasiSuspecte; înainte, doar anomalia „pasi_mari”)
+// blocuri de 30 min cu pași imposibili pe jos (Summit Sync 0.15+: pasiSuspecte; înainte, doar anomalia „pasi_mari”)
 function stepSusp(d) {
   const z = SZ(d); if (!z) return [];
   if (z.pasiSuspecte?.length) return z.pasiSuspecte;
