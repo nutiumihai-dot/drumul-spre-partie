@@ -230,6 +230,7 @@ textarea { min-height: 70px; resize: vertical; }
 .hc-pill { font-size: 12px; font-weight: 700; border-radius: 8px; padding: 2px 8px; background: var(--surface-2); }
 .hc-pill.ok { color: var(--ok); } .hc-pill.warn { color: var(--warn); } .hc-pill.bad { color: var(--bad); } .hc-pill.ice { color: var(--ice); }
 .hc-anom { color: var(--warn); }
+.card.warnbox { border-left: 4px solid var(--warn); }
 .hc-warn { color: var(--bad); font-weight: 600; margin: 6px 0; }
 .pill.load { background: var(--accent-soft); color: var(--accent); }
 .setrow { display: grid; grid-template-columns: 32px 1fr 1fr 44px; gap: 6px; align-items: center; font-variant-numeric: tabular-nums; }
@@ -303,7 +304,7 @@ textarea { min-height: 70px; resize: vertical; }
 .chart .shade { fill: var(--s-deep); opacity: .09; } .chart .shade-w { fill: var(--accent); opacity: .13; }
 .chart .hr-band { fill: var(--bad); opacity: .16; } .chart .line.hr { stroke: var(--bad); stroke-width: 2; }
 .chart .line.avg { stroke: var(--fg); stroke-width: 2; opacity: .55; }
-.chart .dot-o2 { fill: var(--c-out); } .chart .line.o2 { stroke: var(--c-out); } .chart .bar-steps { fill: var(--ice); }
+.chart .dot-o2 { fill: var(--c-out); } .chart .line.o2 { stroke: var(--c-out); } .chart .bar-steps { fill: var(--ice); } .chart .bar-susp { fill: var(--warn); }
 .chart .ref { stroke: var(--fg); stroke-width: 1.5; stroke-dasharray: 4 3; opacity: .6; } .chart .ref-t { font-size: 11px; }
 .chart .now { stroke: var(--accent); stroke-width: 1.5; }
 .pbar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--surface-2); }
@@ -751,7 +752,7 @@ function commitMessage(ops) {
 
 // Photos live on their own branch ("poze") so the coach can rebuild it weekly and drop processed photos for good,
 // without rewriting the history of the journal on main.
-const APP_VERSION = 'v38';
+const APP_VERSION = 'v39';
 const PHOTO_BRANCH = 'poze';
 let LAST_COMMIT = null;
 async function commitTo(branch, build, message) {
@@ -1458,11 +1459,22 @@ function hcDayRow(d, day, changed) {
   const st = hcStatusOf(day), [lab, cls] = HC_ST[st] || [st || '–', ''];
   const s = day.somn, p = day.pasi || {};
   const somn = !s ? '' : s.status === 'ok' || s.status === 'manual' ? `${hcDur(s.min)} · ${esc(s.culcare)}–${esc(s.ridicare)}${s.snoozeMin ? ` · snooze ${s.snoozeMin}′${s.alarmeSunat > 1 ? ` (${s.alarmeSunat} alarme)` : ''}` : ''}${s.scor != null ? ` · scor ${s.scor}` : ''}` : s.status === 'procesare' ? 'somn în procesare' : 'somn lipsă';
-  const ex = (day.antrenamente || []).map(a => `${esc(a.tip)} ${a.min}′${a.pulsMediu ? ` ♥${a.pulsMediu}` : ''}`).concat((day.plimbari || []).map(w => `plimbare ${w.min}′`));
+  const ex = (day.antrenamente || []).map(a => `${esc(a.tip)} ${a.min}′${a.pulsMediu ? ` ♥${a.pulsMediu}` : ''}`).concat((day.plimbari || []).map(w => `plimbare ${w.min}′${w.suspect ? ' (suspectă)' : ''}`));
   return `<li class="hc-row${hcFinal(d) ? ' fin' : ''}"><div class="row between"><b>${esc(fmtShort(d))}</b><span class="hc-pill ${cls}">${esc(lab)} · ${day.purtat ?? 0}%</span></div>
     <div class="small">${(p.total ?? 0).toLocaleString('ro-RO')} pași${p.telefon ? ` (telefon ${p.telefon.toLocaleString('ro-RO')})` : ''}${day.puls?.repaus ? ` · repaus ${day.puls.repaus}` : ''}${(day.lipsa || []).includes('puls') ? ' · fără puls' : ''}${somn ? ' · ' + somn : ''}</div>
-    ${ex.length ? `<div class="small muted">${ex.join(' · ')}</div>` : ''}${(day.anomalii || []).length ? `<div class="small hc-anom">⚠ ${day.anomalii.map(a => `${esc(a.tip.replace('_', ' '))} ${esc(a.start)}`).join(', ')}</div>` : ''}
+    ${ex.length ? `<div class="small muted">${ex.join(' · ')}</div>` : ''}${day.pasiSuspecte?.length ? `<div class="small hc-anom">⚠ pași improbabili ${stepSuspText(d)}${S.days[d]?.steps != null ? ` · ai scris ${S.days[d].steps.toLocaleString('ro-RO')}` : ''}</div>` : ''}${(() => { const an = (day.anomalii || []).filter(a => !(a.tip === 'pasi_mari' && day.pasiSuspecte?.length)); return an.length ? `<div class="small hc-anom">⚠ ${an.map(a => `${esc(a.tip.replace('_', ' '))} ${esc(a.start)}`).join(', ')}</div>` : ''; })()}
     ${hcFinal(d) ? '<div class="small muted">finală, nu se mai schimbă</div>' : changed ? '' : '<div class="small muted">neschimbată</div>'}</li>`;
+}
+function stepCheckHTML() {
+  const t = today(), days = [];
+  for (let i = 1; i <= HC_MAX; i++) { const d = addDays(t, -i); if (stepCheck(d)) days.push(d); }
+  if (stepCheck(t)) days.unshift(t);
+  if (!days.length) return '';
+  return `<section class="card warnbox"><h2>⚠ Pași de verificat</h2>
+    <p class="small">Brățara a primit de la Mi Fitness mai mulți pași decât se pot face pe jos. De obicei sunt vibrații numărate ca pași (mașină, tramvai). Totalul de mai jos îi include. Compară cu Mi Fitness și scrie totalul corect; dacă e același, scrie-l așa. Avertismentul dispare după ce îl scrii.</p>
+    ${days.map(d => `<div class="sec"><b>${esc(fmtShort(d))}</b> · brățara: ${(SZ(d).pasi?.total ?? 0).toLocaleString('ro-RO')} pași<div class="small hc-anom">${stepSuspText(d)}</div>
+      <label class="f">Pași ${esc(fmtShort(d))}, din Mi Fitness (total)<input type="text" inputmode="numeric" data-path="steps" data-date="${d}" data-type="num" value="" placeholder="ex. ${(SZ(d).pasi?.total ?? 0)}"></label></div>`).join('')}
+  </section>`;
 }
 function hcCardHTML() {
   const r = S.hc;
@@ -1509,6 +1521,7 @@ function viewAzi() {
 
   h += todayHero(d, day);
   if (d === t) {
+    h += stepCheckHTML();
     h += hcCardHTML();
     h += inboxHTML();
     h += yesterdayHTML(d);
@@ -2301,6 +2314,20 @@ function timeChart(o) {
 
 /* data of a day, from what he notes and from the band (senzori/, detail in senzori/detaliu/) */
 const SZ = d => S.senzori?.[d] || null;
+// blocuri de 30 min cu pași imposibili pe jos (Summit Sync 0.14+: pasiSuspecte; înainte, doar anomalia „pasi_mari”)
+function stepSusp(d) {
+  const z = SZ(d); if (!z) return [];
+  if (z.pasiSuspecte?.length) return z.pasiSuspecte;
+  return (z.anomalii || []).filter(a => a.tip === 'pasi_mari').slice(0, 1).map(a => ({ start: a.start }));
+}
+// de verificat = are blocuri suspecte și n-a scris încă totalul de mână
+const stepCheck = d => S.days[d]?.steps == null && SZ(d)?.status !== 'nepurtat' && stepSusp(d).length > 0;
+const hmMin = t => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
+function stepSuspText(d) {
+  return stepSusp(d).map(b => b.pasi != null
+    ? `${esc(b.start)}–${esc(hhmm(hmMin(b.start) + (b.min || 30)))}: ${b.pasi.toLocaleString('ro-RO')} pași în ${b.min || 30} min (~${Math.round(b.pasi / (b.min || 30))}/min)${b.telefon != null ? `, telefonul a numărat ${b.telefon.toLocaleString('ro-RO')}` : ''}`
+    : `în jur de ${esc(b.start)}: peste 220 pași/min`).join('; ');
+}
 function daySteps(d) {
   if (S.days[d]?.steps != null) return S.days[d].steps;
   const z = SZ(d); return z && z.status !== 'nepurtat' ? z.pasi?.total ?? null : null;
@@ -2505,7 +2532,7 @@ function viewPDay() {
   <div class="tiles six">
     <div class="tile"><span class="eyebrow">Greutate</span><span class="v">${day.weight != null ? fmtN(day.weight) + ' kg' : '–'}</span><span class="muted small">${(() => { const a = rolling([d], x => S.days[x]?.weight ?? null)[0]; return a ? `media 7 zile ${fmtN(a)}` : 'necântărit'; })()}</span></div>
     <div class="tile" style="--tile:var(--warn)"><span class="eyebrow">Calorii</span><span class="v">${fmtN(kc, 0)}</span><span class="muted small">${ktg ? `ținta ${fmtN(ktg, 0)}` : ''}</span></div>
-    <div class="tile" style="--tile:var(--ice)"><span class="eyebrow">Pași</span><span class="v">${stp != null ? stp.toLocaleString('ro-RO') : '–'}</span><span class="muted small">${day.steps != null ? 'scriși de tine' : z?.pasi ? 'de la brățară' : ''}</span></div>
+    <div class="tile" style="--tile:var(--ice)"><span class="eyebrow">Pași</span><span class="v">${stp != null ? stp.toLocaleString('ro-RO') : '–'}</span><span class="muted small">${day.steps != null ? 'scriși de tine' : z?.pasi ? (stepCheck(d) ? '⚠ de verificat' : 'de la brățară') : ''}</span></div>
     <div class="tile" style="--tile:var(--s-deep)"><span class="eyebrow">Somn</span><span class="v">${hcDur(sleepMin(d))}</span><span class="muted small">${sl ? `${esc(sl.culcare)}–${esc(sl.ridicare)}${sl.scor != null ? ' · scor ' + sl.scor : ''}` : day.sleepHours != null ? 'notat de tine' : ''}</span></div>
     <div class="tile" style="--tile:var(--bad)"><span class="eyebrow">Puls în repaus</span><span class="v">${restHR(d) ?? '–'}</span><span class="muted small">${z?.puls?.maxim ? `maxim ${z.puls.maxim}` : (z?.lipsa || []).includes('puls') ? 'fără puls de la Mi Fitness' : ''}</span></div>
     <div class="tile" style="--tile:var(--ok)"><span class="eyebrow">Antrenament</span><span class="v" style="font-size:24px">${done ? DONE[done][0] : p?.blocks?.length ? (d < t ? 'Nenotat' : 'În plan') : 'Odihnă'}</span><span class="muted small">${esc(p?.title || '')}</span></div>
@@ -2556,10 +2583,12 @@ function viewPDay() {
   h += `<section class="card wide"><h2>Pași</h2>`;
   if (det?.pasi?.length) {
     const pts = det.pasi.map((v, i) => [i * 30, i * 30 + 30, v]);
-    h += timeChart({ x0: 0, x1: 1440, h: 160, now, yMin: 0, label: 'Pași pe jumătăți de oră', layers: [{ type: 'bars', pts, cls: 'bar-steps' }], hits: pts.filter(q => q[2]).map(([a, b, v]) => [a, b, `${hhmm(a)}–${hhmm(b)} · ${v.toLocaleString('ro-RO')} pași`]) });
+    const sm = new Set((z?.pasiSuspecte || []).map(b => hmMin(b.start)));
+    h += timeChart({ x0: 0, x1: 1440, h: 160, now, yMin: 0, label: 'Pași pe jumătăți de oră', layers: [{ type: 'bars', pts: pts.map(q => sm.has(q[0]) ? [q[0], q[1], 0] : q), cls: 'bar-steps' }, { type: 'bars', pts: pts.filter(q => sm.has(q[0])), cls: 'bar-susp' }], hits: pts.filter(q => q[2]).map(([a, b, v]) => [a, b, `${hhmm(a)}–${hhmm(b)} · ${v.toLocaleString('ro-RO')} pași${sm.has(a) ? ' · improbabil pe jos' : ''}`]) });
   }
   h += `<p>${stp != null ? `<strong>${stp.toLocaleString('ro-RO')}</strong> pași` : 'Fără pași în ziua asta.'}${z?.pasi?.telefon ? ` · din care telefon ${z.pasi.telefon.toLocaleString('ro-RO')}` : ''}${S.profile?.targets?.steps ? ` · ținta ${fmtN(S.profile.targets.steps, 0)}` : ''}</p>`;
-  if (z?.plimbari?.length) h += `<p class="small">Plimbări: ${z.plimbari.map(w => `${esc(w.start)} · ${w.min} min · ${(w.pasi || 0).toLocaleString('ro-RO')} pași${w.pulsMediu ? ` · ${w.pulsMediu} bpm` : ''}`).join('; ')}</p>`;
+  if (stepSusp(d).length) h += `<p class="small hc-anom">⚠ Pași improbabili pe jos: ${stepSuspText(d)}. ${day.steps != null ? 'Totalul de sus e cel scris de tine.' : 'Totalul de sus îi include; compară cu Mi Fitness și scrie totalul în Azi.'}</p>`;
+  if (z?.plimbari?.length) h += `<p class="small">Plimbări: ${z.plimbari.map(w => `${esc(w.start)} · ${w.min} min · ${(w.pasi || 0).toLocaleString('ro-RO')} pași${w.pulsMediu ? ` · ${w.pulsMediu} bpm` : ''}${w.suspect ? ' (suspectă)' : ''}`).join('; ')}</p>`;
   if (!det?.pasi?.length && z) h += `<p class="muted small">Pașii pe ore apar pentru zilele importate cu Summit Sync 0.13.</p>`;
   h += `</section>`;
 
