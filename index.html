@@ -256,6 +256,8 @@ textarea { min-height: 70px; resize: vertical; }
 .item-photos { display: flex; flex-direction: column; gap: 6px; }
 .ph-thumb { position: relative; display: inline-flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; font-weight: 600; color: var(--muted); }
 .ph-thumb img { width: 64px; height: 64px; object-fit: cover; border-radius: 10px; }
+.file-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; min-height: 40px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); color: inherit; font: inherit; font-size: 13px; font-weight: 600; }
+.file-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ph-thumb .x { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: var(--night); color: #fff; font-size: 13px; line-height: 1; }
 .dish { display: flex; flex-direction: column; gap: 4px; }
 .dish + .dish { border-top: 1px dashed var(--line); padding-top: 6px; }
@@ -709,7 +711,7 @@ function describe(patch) {
 function pendingGroups() {
   const groups = new Map();
   QUEUE.forEach(o => {
-    if (o.photo) { const g = groups.get('photos') || { title: 'Poze noi', lines: [] }; g.lines.push([o.file.split('/').pop(), 'poză']); groups.set('photos', g); return; }
+    if (o.photo) { const g = groups.get('photos') || { title: 'Poze și fișiere noi', lines: [] }; g.lines.push([o.file.split('/').pop(), isPdf(o.file) ? 'PDF' : 'poză']); groups.set('photos', g); return; }
     const gk = `${o.file}|${o.key ?? ''}`;
     const g = groups.get(gk) || { file: o.file, key: o.key, patch: {} };
     if (o.replace && o.patch == null) g.deleted = true; else { g.deleted = false; g.patch = merge(g.patch, o.patch); }
@@ -729,7 +731,7 @@ function pendingGroups() {
     else if (g.file === 'config/profile.json') title = 'Profil';
     else if (g.file.startsWith('senzori/detaliu/')) { const x = g.patch || {}; return { title: `Brățara, detaliu · ${fmtDate(g.key)}`, sortKey: g.key + 'z', lines: [['Pe ore', [x.puls && 'puls', x.spo2 && 'SpO2', x.somn && 'fazele somnului', x.pasi && 'pași'].filter(Boolean).join(', ') || '–']] }; }
     else if (g.file.startsWith('senzori/')) { const x = g.patch || {}; return { title: `Brățara · ${fmtDate(g.key)}`, sortKey: g.key, lines: [['Stare', `${HC_ST[hcStatusOf(x)]?.[0] || x.status} · purtată ${x.purtat ?? 0}%`], ['Pași', String(x.pasi?.total ?? 0)], ['Somn', x.somn?.min != null ? `${hcDur(x.somn.min)} (${x.somn.status})` : (x.somn?.status || '–')]] }; }
-    else if (g.file.startsWith('requests/')) return { title: 'Mesaj către antrenor', sortKey: 'zz', lines: [['Text', g.patch.text || '']] };
+    else if (g.file.startsWith('requests/')) return { title: 'Mesaj către antrenor', sortKey: 'zz', lines: [['Text', g.patch.text || '(fără text)'], ...(g.patch.attachments?.length ? [['Atașamente', attCount(g.patch.attachments)]] : [])] };
     else if (g.file === 'config/push.json') return { title: 'Notificări', sortKey: 'zz', lines: [['Dispozitiv', g.deleted ? 'dezactivat' : 'activat']] };
     return { title, sortKey: g.key || 'zz', lines: describe(g.patch) };
   }).sort((a, b) => (a.sortKey || 'zz').localeCompare(b.sortKey || 'zz'));
@@ -738,8 +740,8 @@ function commitMessage(ops) {
   const days = [...new Set(ops.filter(o => o.file.startsWith('days/')).map(o => o.key))].sort().map(fmtShort);
   const parts = [];
   if (days.length) parts.push(days.join(', '));
-  const np = ops.filter(o => o.photo).length;
-  if (np) parts.push(np === 1 ? '1 poză' : `${np} poze`);
+  const np = ops.filter(o => o.photo);
+  if (np.length) parts.push(attCount(np.map(o => ({ path: o.file }))));
   const nz = new Set(ops.filter(o => o.file.startsWith('senzori/')).map(o => o.key)).size;
   if (nz) parts.push(`brățara: ${nz === 1 ? '1 zi' : nz + ' zile'}`);
   if (ops.some(o => o.file === 'favorites.json')) parts.push('favorite');
@@ -752,7 +754,7 @@ function commitMessage(ops) {
 
 // Photos live on their own branch ("poze") so the coach can rebuild it weekly and drop processed photos for good,
 // without rewriting the history of the journal on main.
-const APP_VERSION = 'v39';
+const APP_VERSION = 'v40';
 const PHOTO_BRANCH = 'poze';
 let LAST_COMMIT = null;
 async function commitTo(branch, build, message) {
@@ -833,7 +835,7 @@ async function sendAll(ops = [...QUEUE], message = commitMessage(ops), fromQueue
       if (fromQueue) store.set('dsp-sent', LAST_COMMIT?.committer?.date || new Date().toISOString());
     }
     if (fromQueue) { QUEUE = QUEUE.filter(o => !ops.includes(o)); saveQueue(); }
-    photos.forEach(o => { if (!PHOTO[o.file]) PHOTO[o.file] = `data:image/jpeg;base64,${o.b64}`; });
+    photos.forEach(o => { if (!PHOTO[o.file]) PHOTO[o.file] = dataURL(o); });
     S.sync = 'ok'; ok = true;
     if (fromQueue) { closeSheet(); toast('Notițele au fost trimise în GitHub.'); }
   } catch (e) {
@@ -939,7 +941,7 @@ async function buildPack() {
   for (let i = -1; i <= 7; i++) { const d = addDays(t, i); if (S.plans[d]) plans[d] = S.plans[d]; }
   for (let i = 1; i <= 21; i++) { const d = addDays(t, i); if (S.days[d]?.events?.length) events[d] = S.days[d].events; }
   const recentMsgs = S.messages.slice(0, 3).map(m => `${m.date} · ${m.title}: ${m.body}`).join('\n');
-  const openReqs = S.requests.filter(r => r.status !== 'rezolvat').map(r => `[${r.id}] ${r.date}: ${r.text}`).join('\n');
+  const openReqs = S.requests.filter(r => r.status !== 'rezolvat').map(r => `[${r.id}] ${r.date}: ${r.text || '(fără text)'}${r.attachments?.length ? ` [atașamente: ${attCount(r.attachments)}; nu le vezi aici, roagă-l să le pună în conversație]` : ''}`).join('\n');
   const catalog = Object.entries(S.catalog).map(([id, c]) => `${id}: ${c.name}`).join('\n');
   const now = new Date();
   return `Ești Șerpa, antrenorul lui Mihai din aplicația Summit Building (în mesaje vorbești ca Șerpa, nu ca un AI anume). Laptopul lui e închis, așa că faci acum, manual, ce face verificarea automată: procesezi ce e nou (mese fără "est", antrenamente și evaluări ale zilei de ieri, ieșiri, cardio, ocazii) după regulile din COACH.md de mai jos.
@@ -1051,7 +1053,7 @@ function parseCoachAnswer(text) {
   (Array.isArray(j.requests_done) ? j.requests_done : []).forEach(id => {
     const r = S.reqMap[id]; if (!r) return;
     ops.push({ file: `requests/${(r.date || today()).slice(0, 7)}.json`, key: id, patch: { status: 'rezolvat' } });
-    preview.push(['Cerere rezolvată', r.text.slice(0, 60)]);
+    preview.push(['Cerere rezolvată', r.text ? r.text.slice(0, 60) : attCount(r.attachments || [])]);
   });
   if (!ops.length) throw new Error('Răspunsul nu conține nimic de aplicat.');
   return { ops, preview };
@@ -1065,7 +1067,7 @@ function manualSheet() {
     <p class="muted small">Pentru când laptopul e închis: duci datele la Claude pe telefon și aduci răspunsul înapoi în GitHub.</p>
     ${blocked ? `<div class="card swap"><p>Ai ${QUEUE.length} modificări netrimise. Trimite-le întâi, ca să le vadă și antrenorul.</p><button class="btn primary" data-act="review">Trimite notițele</button></div>` : ''}
     <section class="card"><h3>1 · Pachetul pentru Claude</h3>
-      <p class="small">Copiază-l și lipește-l într-o conversație nouă cu Claude pe telefon. Atașează acolo și pozele meselor, dacă e nevoie.</p>
+      <p class="small">Copiază-l și lipește-l într-o conversație nouă cu Claude pe telefon. Atașează acolo și pozele meselor sau ale mesajelor, dacă e nevoie.</p>
       <div class="row"><button class="btn primary" data-act="pack-build" ${blocked ? 'disabled' : ''}>Pregătește pachetul</button><button class="btn" data-act="pack-copy" id="packCopy" hidden>Copiază din nou</button></div>
       <textarea id="packText" readonly hidden style="min-height:120px;font-size:12px"></textarea>
       <p class="note" id="packInfo"></p></section>
@@ -1083,13 +1085,20 @@ let IMPORT = null;
 
 /* ---------- photos ---------- */
 const PHOTO = {};
+const isPdf = p => /\.pdf$/i.test(p);
+const dataURL = o => `data:${isPdf(o.file) ? 'application/pdf' : 'image/jpeg'};base64,${o.b64}`;
+// "2 poze · 1 PDF"
+function attCount(list) {
+  const pdf = list.filter(a => isPdf(a.path)).length, img = list.length - pdf;
+  return [img && (img === 1 ? '1 poză' : `${img} poze`), pdf && (pdf === 1 ? '1 PDF' : `${pdf} PDF-uri`)].filter(Boolean).join(' · ');
+}
 async function photoURL(path) {
   if (PHOTO[path]) return PHOTO[path];
   const local = QUEUE.find(o => o.photo && o.file === path);
-  if (local) return (PHOTO[path] = `data:image/jpeg;base64,${local.b64}`);
+  if (local) return (PHOTO[path] = dataURL(local));
   for (const ref of [PHOTO_BRANCH, GH.branch]) {
     const r = await gh(`/contents/${cpath(path)}?ref=${encodeURIComponent(ref)}`, { headers: { Accept: 'application/vnd.github.raw+json' } });
-    if (r.ok) return (PHOTO[path] = URL.createObjectURL(await r.blob()));
+    if (r.ok) return (PHOTO[path] = URL.createObjectURL(isPdf(path) ? new Blob([await r.blob()], { type: 'application/pdf' }) : await r.blob()));
     if (r.status !== 404) throw new GhError(r.status, 'photo');
   }
   throw new GhError(404, 'photo');
@@ -2156,6 +2165,28 @@ function loopHTML() {
 // Categories: kind 'zilnic' / 'săptămânal' / 'raspuns', and for kind 'feedback' the coach's `topic` ('antrenament' | 'general').
 const MSG_CATS = [['', 'Toate'], ['zilnic', 'Concluzia zilei'], ['antrenament', 'Antrenament'], ['rezumat', 'Rezumate'], ['raspuns', 'Răspunsuri'], ['general', 'Generale']];
 const msgCat = m => m.kind === 'zilnic' ? 'zilnic' : m.kind === 'săptămânal' ? 'rezumat' : m.kind === 'raspuns' ? 'raspuns' : m.topic === 'antrenament' ? 'antrenament' : 'general';
+// The message being written lives here, not only in the textarea: picking a photo takes the focus away and may re-render the view.
+const ASK = { text: '', files: [] };
+const ASK_MAX = 6, PDF_MAX = 3 * 1024 * 1024;
+const fileChip = (a, attrs = '') => `<button type="button" class="file-chip"${attrs}>📄<span>${esc(a.name || 'Document.pdf')}</span></button>`;
+const attHTML = list => list?.length ? `<div class="thumbs">${list.map(a => isPdf(a.path) ? fileChip(a, ` data-act="file" data-path="${esc(a.path)}" data-name="${esc(a.name || '')}"`) : thumb(a.path)).join('')}</div>` : '';
+const askFilesHTML = () => ASK.files.map((a, i) => `<span class="ph-thumb">${isPdf(a.path) ? fileChip(a, ' disabled') : `<img src="${PHOTO[a.path]}" alt="Poză atașată">`}<button type="button" class="x" data-act="ask-rm" data-i="${i}" aria-label="Scoate atașamentul">×</button></span>`).join('');
+function drawAskFiles() { const el = $('#askFiles'); if (el) { el.innerHTML = askFilesHTML(); el.hidden = !ASK.files.length; } }
+async function askAttach(files) {
+  for (const f of files) {
+    if (ASK.files.length >= ASK_MAX) { toast(`Cel mult ${ASK_MAX} atașamente la un mesaj.`); break; }
+    try {
+      const pdf = f.type === 'application/pdf' || isPdf(f.name);
+      if (pdf && f.size > PDF_MAX) { toast('PDF-ul e prea mare (maximum 3 MB).'); continue; }
+      const blob = pdf ? f : (await shrink(f)).blob;
+      if (!pdf && blob.type !== 'image/jpeg') { toast('Fișierul nu poate fi folosit. Merg poze și PDF-uri.'); continue; }
+      const path = `photos/${today()}-${uid()}.${pdf ? 'pdf' : 'jpg'}`, b64 = await blobB64(blob);
+      PHOTO[path] = URL.createObjectURL(blob);
+      ASK.files.push({ path, b64, ...(pdf ? { name: f.name.slice(0, 80) } : {}) });
+      drawAskFiles();
+    } catch (e) { toast('Un fișier nu s-a putut pregăti.'); }
+  }
+}
 function viewMessages() {
   const cat = S.msgCat || '';
   const items = [
@@ -2163,8 +2194,9 @@ function viewMessages() {
     ...(!cat || cat === 'raspuns' ? S.requests.map(r => ({ who: 'me', ts: r.ts, date: r.date, r })) : [])
   ].sort((a, b) => (Date.parse(b.ts) || 0) - (Date.parse(a.ts) || 0));
   let h = `<div class="v v-mesaje"><section class="card"><h2>Scrie-i antrenorului</h2>
-    <textarea id="askText" placeholder="ex. pune-mi mâine un full-body de activare · azi am doar 30 de minute · ce pot mânca la o nuntă?"></textarea>
-    <div class="row"><button class="btn primary" data-act="ask-send">Trimite</button><span class="muted small">Îți răspund la următoarea verificare (din oră în oră, cât PC-ul e pornit).</span></div></section>
+    <textarea id="askText" placeholder="ex. pune-mi mâine un full-body de activare · azi am doar 30 de minute · ce pot mânca la o nuntă?">${esc(ASK.text)}</textarea>
+    <div class="thumbs" id="askFiles"${ASK.files.length ? '' : ' hidden'}>${askFilesHTML()}</div>
+    <div class="row"><button class="btn primary" data-act="ask-send">Trimite</button><label class="btn"><input type="file" accept="image/*,application/pdf" multiple hidden data-ask-files>📎 Atașează</label><span class="muted small">Îți răspund la următoarea verificare (din oră în oră, cât PC-ul e pornit).</span></div></section>
     <div class="chips">${MSG_CATS.map(([k, n]) => { const c = k ? S.messages.filter(m => msgCat(m) === k).length : S.messages.length; return `<button class="chip" data-act="msg-cat" data-cat="${k}" aria-pressed="${cat === k}">${n}${c ? ` · ${c}` : ''}</button>`; }).join('')}</div>`;
   if (!items.length) h += `<section class="card flat"><p class="empty">${cat ? 'Niciun mesaj în categoria asta.' : 'Încă nu sunt mesaje.'}</p></section>`;
   let lastDay = '';
@@ -2175,7 +2207,7 @@ function viewMessages() {
       h += `<section class="card bubble coach"><div class="row between"><span class="eyebrow">🏔️ Șerpa${time ? ' · ' + pad(time.getHours()) + ':' + pad(time.getMinutes()) : ''}</span>${msgLabel(m) ? `<span class="pill">${esc(msgLabel(m))}</span>` : ''}</div><strong>${esc(m.title || '')}</strong><p class="pre">${esc(m.body || '')}</p></section>`;
     } else {
       const r = it.r, pendingSend = QUEUE.some(o => o.key === r.id);
-      h += `<section class="card bubble me"><p class="pre">${esc(r.text)}</p><span class="small muted">${pendingSend ? 'netrimis încă' : r.status === 'rezolvat' ? 'Răspuns primit' : 'Trimis · aștept răspunsul'}</span></section>`;
+      h += `<section class="card bubble me">${r.text ? `<p class="pre">${esc(r.text)}</p>` : ''}${attHTML(r.attachments)}<span class="small muted">${pendingSend ? 'netrimis încă' : r.status === 'rezolvat' ? 'Răspuns primit' : 'Trimis · aștept răspunsul'}</span></section>`;
     }
   });
   h += `<button class="btn ghost" data-act="older">Încarcă mesajele mai vechi</button></div>`;
@@ -2938,11 +2970,18 @@ document.addEventListener('click', async e => {
   else if (a === 'review') reviewSheet();
   else if (a === 'ask-send') {
     const txt = ($('#askText')?.value || '').trim();
-    if (!txt) { toast('Scrie întâi ce vrei să-mi ceri.'); return; }
+    if (!txt && !ASK.files.length) { toast('Scrie întâi ce vrei să-mi ceri sau atașează o poză.'); return; }
     const id = 'r' + Date.now().toString(36), now = new Date();
-    queueOp({ file: `requests/${today().slice(0, 7)}.json`, key: id, patch: { id, ts: now.toISOString(), date: today(), text: txt.slice(0, 2000), status: 'nou' } });
-    $('#askText').value = '';
+    const files = ASK.files; ASK.files = []; ASK.text = ''; $('#askText').value = '';
+    files.forEach(f => QUEUE.push({ file: f.path, photo: true, b64: f.b64 }));
+    const attachments = files.map(({ b64, ...a }) => a);
+    queueOp({ file: `requests/${today().slice(0, 7)}.json`, key: id, patch: { id, ts: now.toISOString(), date: today(), text: txt.slice(0, 2000), ...(attachments.length ? { attachments } : {}), status: 'nou' } });
     await sendAll();
+  }
+  else if (a === 'ask-rm') { ASK.files.splice(+b.dataset.i, 1); drawAskFiles(); }
+  else if (a === 'file') {
+    try { const l = document.createElement('a'); l.href = await photoURL(b.dataset.path); l.download = b.dataset.name || 'document.pdf'; l.click(); }
+    catch (er) { toast(er.status === 404 ? 'Fișier șters după procesare.' : 'Fișierul nu s-a putut încărca.'); }
   }
   else if (a === 'push-on') enablePush(b);
   else if (a === 'msg-cat') { S.msgCat = b.dataset.cat; render(); }
@@ -3056,8 +3095,10 @@ document.addEventListener('click', async e => {
   else if (a === 'goto') { S.date = b.dataset.date; S.tab = 'azi'; render(); window.scrollTo(0, 0); }
 });
 
+$('#view').addEventListener('input', e => { if (e.target.id === 'askText') ASK.text = e.target.value; });
 $('#view').addEventListener('change', async e => {
   const el = e.target;
+  if (el.dataset.askFiles !== undefined) { const fs = [...el.files]; el.value = ''; await askAttach(fs); return; }
   if (el.dataset.upload) {
     const ids = await uploadFiles(el.files); if (!ids.length) return;
     const o = S.days[S.date]?.outdoor || {};
