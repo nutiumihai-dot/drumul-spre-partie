@@ -754,7 +754,7 @@ function commitMessage(ops) {
 
 // Photos live on their own branch ("poze") so the coach can rebuild it weekly and drop processed photos for good,
 // without rewriting the history of the journal on main.
-const APP_VERSION = 'v40';
+const APP_VERSION = 'v41';
 const PHOTO_BRANCH = 'poze';
 let LAST_COMMIT = null;
 async function commitTo(branch, build, message) {
@@ -1359,8 +1359,8 @@ function ghForm() {
     <div class="row"><button class="btn primary" data-act="gh-save">${GH.token ? 'Salvează conexiunea' : 'Conectează'}</button>${GH.token ? '<button class="btn danger" data-act="gh-forget">Șterge tokenul de pe dispozitiv</button>' : ''}</div>`;
 }
 
-/* ---------- Brățara: import din Health Connect prin Summit Sync ---------- */
-// Summit Sync (Android, fără internet) e deschis printr-un intent; se întoarce aici cu #hc=<cod>.<json comprimat deflate-raw, base64url>.
+/* ---------- Brățara: import prin Summit Sync (cloudul Mi Fitness; Health Connect doar pentru pedometrul telefonului și pulsul din antrenamente) ---------- */
+// Summit Sync (Android; internet doar spre serverele Xiaomi) e deschis printr-un intent; se întoarce aici cu #hc=<cod>.<json comprimat deflate-raw, base64url>.
 const HC_PKG = 'ro.summit.sync';
 const HC_APK = 'https://github.com/nutiumihai-dot/summit-sync/releases/latest/download/summit-sync.apk';
 const HC_LIVE = 7, HC_MAX = 14;
@@ -1494,7 +1494,7 @@ function hcCardHTML() {
     h += `<p class="hc-warn">Brățara nu s-a mai sincronizat din ${esc(fmtShort(lastSync.slice(0, 10)))}. Ține pulsul și somnul doar 7 zile: deschide Mi Fitness cu Bluetooth pornit, apoi încarcă.</p>`;
   if (!r) {
     h += `<p class="small muted">${last ? `Ultimul import: ${esc(last.replace('T', ' '))}.` : 'Niciun import încă.'} Sincronizează întâi brățara în Mi Fitness.</p>
-      <div class="row"><button class="btn primary" data-act="hc-import">Încarcă din Health Connect</button><button class="btn sm" data-act="hc-azi">Test: azi până acum</button></div></section>`;
+      <div class="row"><button class="btn primary" data-act="hc-import">Încarcă de la brățară</button><button class="btn sm" data-act="hc-azi">Test: azi până acum</button></div></section>`;
     return h;
   }
   const [vl, vc] = HC_V[r.verdict] || [r.verdict, ''];
